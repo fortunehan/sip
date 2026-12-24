@@ -1,5 +1,5 @@
 /**
- * [INPUT]: macOS AppKit (NSWindow, NSPrintInfo, NSPrintOperation), WebKit (WKWebView, WKWebViewConfiguration, WKNavigationDelegate), and Foundation
+ * [INPUT]: macOS AppKit (NSWindow, NSPrintInfo, NSPrintOperation), WebKit (WKWebView, WKWebViewConfiguration, WKNavigationDelegate), Foundation, and sip_wk_apply_proxy_to_store (the proxy set in Sip)
  * [OUTPUT]: 在隔离环境等打印字体就绪。页面自身的脚本始终禁用。C ABI helper sip_render_html_to_pdf(html_utf8, title_utf8, dest_path_utf8) returning NULL on success or heap-allocated error string freed by sip_free_cstr
  * [POS]: Native macOS offscreen HTML-to-A4-PDF renderer for ext/sip-native mirroring SubCast pdf.rs threading guarantees
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -9,6 +9,7 @@
 #import <WebKit/WebKit.h>
 #include <stdlib.h>
 #include <string.h>
+extern void sip_wk_apply_proxy_to_store(WKWebsiteDataStore *store);
 
 @interface SipPdfRenderer : NSObject <WKNavigationDelegate>
 @property (nonatomic, strong) NSWindow *window;
@@ -67,6 +68,7 @@
 - (void)startWithHTML:(NSString *)html {
     WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
     cfg.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
+    sip_wk_apply_proxy_to_store(cfg.websiteDataStore);
     if ([cfg respondsToSelector:@selector(defaultWebpagePreferences)]) {
         cfg.defaultWebpagePreferences.allowsContentJavaScript = NO;
     }

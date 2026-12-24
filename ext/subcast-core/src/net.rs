@@ -1,5 +1,6 @@
 //! One HTTP client for the whole app, rebuilt when the proxy setting changes.
 //! With no proxy configured, the system proxy (macOS/Windows settings, or HTTP(S)_PROXY) is used.
+//! `on_proxy_change` lets the host mirror the proxy set in SubCast (Sip's macOS WebViews).
 use anyhow::{anyhow, Result};
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
@@ -370,24 +371,43 @@ fn clear_route_caches() {
     crate::asr::reset_cookie_hint();
 }
 
+static PROXY_LISTENER: once_cell::sync::OnceCell<fn(&str)> = once_cell::sync::OnceCell::new();
+/// Keeps concurrent `set_proxy` calls and their notifications in one order.
+static SET_PROXY: Lazy<parking_lot::Mutex<()>> = Lazy::new(|| parking_lot::Mutex::new(()));
+
+/// Calls `listener` with the proxy set in SubCast now and after every change ("" when cleared).
+/// Only the first listener is kept.
+pub fn on_proxy_change(listener: fn(&str)) {
+    let _order = SET_PROXY.lock();
+    if PROXY_LISTENER.set(listener).is_ok() {
+        listener(&proxy());
+    }
+}
+
 pub fn set_proxy(proxy: &str) -> Result<()> {
+    let _order = SET_PROXY.lock();
     let trimmed = proxy.trim();
-    if trimmed.is_empty() {
-        {
-            let mut st = CLIENT.write();
-            st.own_raw.clear();
-            st.own_client = None;
-            st.sys_checked_at = None;
-        }
+    let changed = if trimmed.is_empty() {
+        let mut st = CLIENT.write();
+        let changed = !st.own_raw.is_empty();
+        st.own_raw.clear();
+        st.own_client = None;
+        st.sys_checked_at = None;
+        changed
     } else {
         let client = build_explicit_client(trimmed)?;
-        {
-            let mut st = CLIENT.write();
-            st.own_raw = trimmed.to_string();
-            st.own_client = Some(client);
+        let mut st = CLIENT.write();
+        let changed = st.own_raw != trimmed;
+        st.own_raw = trimmed.to_string();
+        st.own_client = Some(client);
+        changed
+    };
+    clear_route_caches();
+    if changed {
+        if let Some(listener) = PROXY_LISTENER.get() {
+            listener(trimmed);
         }
     }
-    clear_route_caches();
     Ok(())
 }
 
@@ -562,6 +582,29 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    static SEEN: Lazy<parking_lot::Mutex<Vec<String>>> = Lazy::new(|| parking_lot::Mutex::new(Vec::new()));
+
+    fn record(value: &str) {
+        SEEN.lock().push(value.to_string());
+    }
+
+    // Other tests may change the proxy in parallel; every notification is still a change from the one before.
+    #[test]
+    fn proxy_listener_hears_current_value_then_only_changes() {
+        on_proxy_change(record);
+        assert_eq!(SEEN.lock().len(), 1, "registration reports the current proxy");
+        for value in ["http://127.0.0.1:61001", "http://127.0.0.1:61001", " ", "", "socks5://127.0.0.1:61002"] {
+            set_proxy(value).unwrap();
+        }
+        assert!(set_proxy("not a url ://").is_err());
+        let seen = SEEN.lock().clone();
+        assert!(seen.windows(2).all(|w| w[0] != w[1]), "repeated notification: {seen:?}");
+        assert!(seen.iter().any(|v| v == "http://127.0.0.1:61001"));
+        assert!(seen.iter().any(|v| v == "socks5://127.0.0.1:61002"));
+        assert!(seen.iter().skip(1).all(|v| v.trim() == v), "notifies the trimmed value: {seen:?}");
+        set_proxy("").unwrap();
+    }
 
     #[test]
     fn parses_windows_proxy_server_formats() {

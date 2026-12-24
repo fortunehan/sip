@@ -1,5 +1,5 @@
 /**
- * [INPUT]: macOS AppKit (NSWindow, NSImage, NSBitmapImageRep), WebKit (WKWebView, WKSnapshotConfiguration, WKNavigationDelegate), CoreGraphics (sRGB + High interpolation), Foundation (NSProcessInfo App Nap guard)
+ * [INPUT]: macOS AppKit (NSWindow, NSImage, NSBitmapImageRep), WebKit (WKWebView, WKSnapshotConfiguration, WKNavigationDelegate), CoreGraphics (sRGB + High interpolation), Foundation (NSProcessInfo App Nap guard), sip_wk_apply_proxy_to_store (the proxy set in Sip)
  * [OUTPUT]: 等候换镜素材后回传 RGBA 和重采样标记。异常携带实际帧号。
  * [POS]: 主队列驱动 WebKit。后台顺序编码。按实际进帧检测停滞，逐帧限制恢复次数。复用共享 CoreGraphics 绘制锁避免多通道光栅化竞态。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -15,6 +15,7 @@
 
 extern void sip_cg_raster_lock(void);
 extern void sip_cg_raster_unlock(void);
+extern void sip_wk_apply_proxy_to_store(WKWebsiteDataStore *store);
 
 // 首次定位前等待字体和舞台。每次定位后只等待仍在解码的本地图片。
 static void sip_stage_eval(WKWebView *view, NSString *expression, BOOL frame, void (^done)(id, NSError *)) {
@@ -177,6 +178,7 @@ typedef int (*SipVideoFrameCallback)(
 
     WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
     cfg.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
+    sip_wk_apply_proxy_to_store(cfg.websiteDataStore);
     if ([cfg respondsToSelector:@selector(defaultWebpagePreferences)]) {
         cfg.defaultWebpagePreferences.allowsContentJavaScript = YES;
     }
@@ -595,6 +597,7 @@ char *sip_render_html_video_frames(
 - (void)start {
     WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
     cfg.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
+    sip_wk_apply_proxy_to_store(cfg.websiteDataStore);
     if ([cfg respondsToSelector:@selector(defaultWebpagePreferences)]) {
         cfg.defaultWebpagePreferences.allowsContentJavaScript = YES;
     }

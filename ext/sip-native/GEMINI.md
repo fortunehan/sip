@@ -32,7 +32,7 @@ src/http_client.rs: 5 秒 TTL 动态系统代理感知 HTTP 客户端中心（�
 src/voice_rpc.rs: 桌面专用 /voice/ 按令牌隔离录音与取消。自定义地址变化后换用新的服务标识。先关麦再识别。只将非静音送入指定引擎，结果只返回文字。
 src/macos_microphone.m: 首次请求麦克风授权。在主队列观察前台与焦点状态，录音线程只读状态。
 src/shadow_rpc.rs: 暴露 `/media/shadow/{status,start,level,clear,hear,stop,open-mic-settings}` 接口，桥接 `subcast_core::shadow` 本地与云端（DeepSeek/豆包/OpenAI）跟读打分。
-src/macos_pdf.m: 在隔离环境等待打印字体就绪。macOS Objective-C 离屏 `WKWebView` + `NSPrintOperation` A4 PDF 渲染桥接（禁用页面脚本、44pt 页边距、主队列安全释放与 30s 超时保护）。
+src/macos_pdf.m: 跟随应用代理。在隔离环境等待打印字体就绪。macOS Objective-C 离屏 `WKWebView` + `NSPrintOperation` A4 PDF 渲染桥接（禁用页面脚本、44pt 页边距、主队列安全释放与 30s 超时保护）。
 src/briefing_video.rs: 预热日报素材。按日期启动制片、查询版本和导出封面。将本次风格与复用请求交给 briefing_video_reuse。
 src/briefing_video_reuse.rs: 新建用日报预设快制或按单次风格自由定制。重绘校验单次选择。重绘、重做与换画幅保留原片身份。
 src/video_gen.rs: macOS 和 Windows 开放创建任务。`/ai/video-{start,status,cancel,export,reveal}` 的任务入口。按编号返回进度、预览和成片路径。
@@ -204,6 +204,8 @@ src/x_client.rs: X Cookie 直连 GraphQL 引擎（UserByScreenName、UserTweets�
 src/wk_cookies.rs: 为独立登录窗分配会话编号。只关闭相同会话。缺少原生登录窗时不引用 macOS 接口。仅 macOS 暴露废纸篓桥。封装跨平台原生 WebView 会话（macOS WKWebView + Windows WebView2 `CookieManager` 读取清理、代理参数注入 `format_chromium_proxy_arg`、离屏 `fetch_page_via_wkwebview` 提取、`supports_native_cookie_capture` 能力标记、公众号 URL token 解析与原生登录窗口 `native_login_last_error`/`native_login_current_url`），自动提取 X / 微博 / 即刻 / 知乎 / 小红书 / Reddit / 微信公众号后台 / YouTube / B 站 / TED 登录态。
 src/windows_cookies.rs: 关闭窗口取消队列中的打开请求。清理失败显露给调用方。初始化失败时清空等待队列并逐项答复。向 windows_reader 提供登录目录和代理参数。Windows 原生独立 WebView2 登录窗与 Cookie 桥接（专用 STA 线程、`ICoreWebView2EnvironmentOptions` 自动注入 Sip 生效代理、`ICoreWebView2CookieManager` 读取/清理 `HttpOnly` Cookie、原生允许 Google/Apple `NewWindowRequested` 子弹窗与中文加载失败诊断页）。
 src/word_atlas.rs: 词光（Word Atlas）富媒体词典增强层，通过 `https://words.qiaomu.ai` 懒加载并持久化缓存轻量索引、批量缩略图元信息查询（`/vocab/atlas/batch`）、词条分块、512px WebP 插画、英美/例句 MP3 音频及交互音效（`/vocab/atlas/sfx`），结合本地 SQLite 词典做词形还原匹配。
+src/wk_proxy.rs: 启动读入设置后订阅 `subcast_core::net::on_proxy_change`，把应用里设置的代理交给 macOS WebKit。不记录代理地址。其他平台不变。
+src/macos_wk_proxy.m: 为默认 `WKWebsiteDataStore`（NSH WebView、登录窗、离屏抓取）设置 `proxyConfigurations`（macOS 14+）。http/https 走 HTTP CONNECT，socks 走 SOCKS5，带账号密码，不回退直连。清空恢复系统代理。回环地址由系统直连。切换后新连接立即生效，仍在保持的旧连接要到空闲关闭后才换路。`sip_wk_apply_proxy_to_store` 供 PDF 和视频渲染的非持久存储使用。
 src/macos_cookies.m: 清理等待超时返回失败。读回执超时不保留字符串缓冲。macOS Objective-C WebKit 桥接，主队列安全读取/清理 `WKWebsiteDataStore.defaultDataStore` Cookie 与存储，提供按目标站点动态设置 `Referer` 的 `sip_wk_fetch_page_json` 离屏 SPA 页面提取，以及带完整 `WKUIDelegate` 子弹窗与 `WKNavigationDelegate` 加载失败中文诊断页支持的原生 OAuth 登录窗口（`sip_open_native_login_window`/`sip_close_native_login_window`/`sip_native_login_last_error`，支持 X 与 Reddit Google/Apple 登录弹窗）。
 src/stats.rs: 收藏合计只含有原文的文章与仍在库的单集。聚合播客视频、电子书、微信读书、文章、动态、金句与生词数据。记录跨模态学习心跳并生成 AI 学习画像。
 
