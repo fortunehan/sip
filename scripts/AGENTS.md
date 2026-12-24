@@ -7,8 +7,8 @@ sample-books.json: 仅提供六条书目与统计值。不含书评与封面。
 dev.sh: 构建前对齐 NSH 依赖。使用指定 Rust 工具链运行本地应用。
 install-local.sh: 与发布共用 macOS 工具链。构建前对齐 NSH 依赖。本机安装先清理旧缓存。打包后核对两个目录中最新 runner 的摘要和 `--verify-symbol`。嵌入 CLI 后调用 macos_sign.py。默认临时签名，可用 SIP_LOCAL_SIGN_IDENTITY 沿用原签名身份。安装前后复验签名、麦克风权限和程序摘要。刷新 `~/.local/bin/sip` 与启动服务。
 agent-startup-probe.rs: Windows CI 使用隔离程序记录助手是否被启动。只记动作类别和控制台状态。
-test-wk-proxy.py: 运行 `python3 scripts/test-wk-proxy.py`。编译 wk-proxy-probe.m 与 macos_wk_proxy.m，用真实 WKWebView 访问本机合成源站、无上游的 HTTP CONNECT 与 SOCKS5 测试代理。目标只用回环地址和 /etc/hosts 内的 broadcasthost。核对启动、同实例切换、清除、不可用、认证、子资源、本机服务与非持久存储。证据写入 target/wk-proxy-evidence。需要 macOS 14+、clang 和 openssl。
-wk-proxy-probe.m: 仅供 test-wk-proxy.py 使用的 WKWebView 探针，按命令文件逐行输出 JSON。
+test-wk-proxy-config.py: 运行 `python3 scripts/test-wk-proxy-config.py`。仅 macOS。编译 wk-proxy-config-check.m 与 macos_wk_proxy.m，在 sandbox-exec 禁网下离线核对 WebKit 代理配置：生效后再清空、各协议端点、坏参数、主线程繁忙时以最新为准、非持久存储的复制时机。不建网页视图、不发连接。`--product-src` 可检查改坏的副本。
+wk-proxy-config-check.m: 仅供 test-wk-proxy-config.py 使用，逐项输出 JSON。
 check-mcp.py: 从应用清单核对 MCP 初始化返回的版本。用隔离资料目录验证 480 次本机 MCP POST。覆盖长短连接、分段、分块、读写令牌和未鉴权请求。
 prepare-linux-appimage.sh: 核对固定打包工具与运行时的公开摘要。为 NSH 提供工具包装器。
 verify-linux-appimage.py: 启动最终 AppImage。核对实际程序、清单、TSX 包与两项本机握手。等程序和启动器依次退出。

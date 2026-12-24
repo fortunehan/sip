@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 由 desktopPlatform 提供系统判断。依赖 SocialPostMeta, SocialVideoMeta, SocialLinkCard, RssArticle from ../types and bookServer from ../store/bookStore
- * [OUTPUT]: exports SHOW_XHS_UI_ENTRY, MAC_SAFARI_UA, isMacPlatform, isWindowsPlatform, isBenignWebViewError, formatLoginLoadError, SOCIAL_PLATFORM_REGISTRY, resolveSocialMediaUrl, rewriteVaultAssetUrl, unwrapSocialProxyUrl, extractSocialThumbnail, extractArticleThumbnail, extractArticleMediaFlags, looksLikeBinaryGarbage, extractArticleSocialPlainText, parseSocialMeta, platformBadgeMeta, inferSocialAuthPlatform, stripLegacyQuotedTail, extractSocialPlainText, prepareSocialArticleView, formatDisplaySocialHandle, and dedupeSocialSummary
+ * [OUTPUT]: 登录页加载失败说明内置登录窗使用 Sip 设置里的代理，改代理后建议完全退出重开。exports SHOW_XHS_UI_ENTRY, MAC_SAFARI_UA, isMacPlatform, isWindowsPlatform, isBenignWebViewError, formatLoginLoadError, SOCIAL_PLATFORM_REGISTRY, resolveSocialMediaUrl, rewriteVaultAssetUrl, unwrapSocialProxyUrl, extractSocialThumbnail, extractArticleThumbnail, extractArticleMediaFlags, looksLikeBinaryGarbage, extractArticleSocialPlainText, parseSocialMeta, platformBadgeMeta, inferSocialAuthPlatform, stripLegacyQuotedTail, extractSocialPlainText, prepareSocialArticleView, formatDisplaySocialHandle, and dedupeSocialSummary
  * [POS]: Single source of truth for parsing structured social envelopes, normalizing/re-signing proxy media URLs, inferring auth prompts, cleaning legacy quote pollution, and deduplicating social headlines across StreamList, ArticleReader, SocialStreamView, Sidebar, PreviewDrawer, DiscoverView, and SocialLoginDialog
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -672,7 +672,11 @@ export function isBenignWebViewError(message?: string | null, code?: string | nu
   );
 }
 
-/** Formats WebView network errors into concise Chinese guidance explaining system-proxy / TUN behavior. */
+// 新代理只用于新连接。旧连接沿用原路线时，完全退出重开即可，不强制重启。
+const LOGIN_PROXY_NOTE =
+  "内置登录窗使用 Sip 设置里的代理，未设置时跟随系统代理或 TUN 模式。刚改过代理时，新连接会用新设置，已建立的直连或旧代理连接可能仍被沿用；仍受阻时请完全退出 Sip 后重新打开。";
+
+/** Formats WebView network errors into concise Chinese guidance on the proxy the login window uses. */
 export function formatLoginLoadError(raw?: string | null, platformLabel?: string): string {
   const clean = (raw ?? "").trim() || "网络错误";
   const lower = clean.toLowerCase();
@@ -700,15 +704,15 @@ export function formatLoginLoadError(raw?: string | null, platformLabel?: string
     lower.includes("offline");
 
   if (isConnAbort) {
-    return `${target}登录页连接被中断（${clean}）。内置登录窗仅跟随系统代理或 TUN 模式（不读取 Sip 独立代理或浏览器扩展），请检查代理后重试，或改用浏览器凭证登录。`;
+    return `${target}登录页连接被中断（${clean}）。${LOGIN_PROXY_NOTE}请检查代理后重试，或改用浏览器凭证登录。`;
   }
   if (isTimeout) {
-    return `${target}登录页连接超时（${clean}）。请确认系统代理或 TUN 模式已正常接管该站点，也可直接改用浏览器凭证登录。`;
+    return `${target}登录页连接超时（${clean}）。${LOGIN_PROXY_NOTE}请确认代理能访问该站点，也可直接改用浏览器凭证登录。`;
   }
   if (isConnectOrDns) {
-    return `无法连接 ${target}登录页（${clean}）。内置登录窗仅跟随系统代理或 TUN 模式，请检查网络与代理设置后重试。`;
+    return `无法连接 ${target}登录页（${clean}）。${LOGIN_PROXY_NOTE}请检查网络与代理设置后重试。`;
   }
-  return `页面加载受阻（${clean}），请检查系统代理或 TUN 模式后重试。`;
+  return `页面加载受阻（${clean}）。${LOGIN_PROXY_NOTE}请检查代理后重试。`;
 }
 
 const REFERER_PROXY_HOSTS = [

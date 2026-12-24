@@ -1338,6 +1338,8 @@ export interface UnifiedSettings {
   hasImageCustomKey?: boolean;
   dataDir?: string;
   subcastDataDir?: string;
+  /** Set only by a save whose proxy web pages cannot use as typed. */
+  proxyNotice?: string;
 }
 
 export type SettingsPrimarySectionId =

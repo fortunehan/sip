@@ -1,6 +1,7 @@
 //! One HTTP client for the whole app, rebuilt when the proxy setting changes.
 //! With no proxy configured, the system proxy (macOS/Windows settings, or HTTP(S)_PROXY) is used.
 //! `on_proxy_change` lets the host mirror the proxy set in SubCast (Sip's macOS WebViews).
+//! `validate_proxy` checks a new address before Settings save it.
 use anyhow::{anyhow, Result};
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
@@ -384,24 +385,38 @@ pub fn on_proxy_change(listener: fn(&str)) {
     }
 }
 
+/// Checks a proxy before it is saved. The message never repeats the address, which may hold credentials.
+pub fn validate_proxy(proxy: &str) -> Result<()> {
+    let trimmed = proxy.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let invalid = || anyhow!("代理地址无效，未保存。请填写如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7891 的地址。");
+    let normalized = normalize_proxy_url(trimmed, "http").unwrap_or_default();
+    let scheme = normalized.split_once("://").map(|(s, _)| s.to_ascii_lowercase()).unwrap_or_default();
+    // reqwest accepts any scheme here and only fails when a request goes out.
+    if !matches!(scheme.as_str(), "http" | "https" | "socks4" | "socks4a" | "socks5" | "socks5h") {
+        return Err(invalid());
+    }
+    build_explicit_client(trimmed).map(|_| ()).map_err(|_| invalid())
+}
+
+/// Records the proxy set in SubCast; `client` is `None` when cleared. Returns whether it changed.
+fn replace_own(st: &mut ClientState, trimmed: &str, client: Option<reqwest::Client>) -> bool {
+    let changed = st.own_raw != trimmed;
+    st.own_raw = trimmed.to_string();
+    if client.is_none() {
+        st.sys_checked_at = None;
+    }
+    st.own_client = client;
+    changed
+}
+
 pub fn set_proxy(proxy: &str) -> Result<()> {
     let _order = SET_PROXY.lock();
     let trimmed = proxy.trim();
-    let changed = if trimmed.is_empty() {
-        let mut st = CLIENT.write();
-        let changed = !st.own_raw.is_empty();
-        st.own_raw.clear();
-        st.own_client = None;
-        st.sys_checked_at = None;
-        changed
-    } else {
-        let client = build_explicit_client(trimmed)?;
-        let mut st = CLIENT.write();
-        let changed = st.own_raw != trimmed;
-        st.own_raw = trimmed.to_string();
-        st.own_client = Some(client);
-        changed
-    };
+    let client = if trimmed.is_empty() { None } else { Some(build_explicit_client(trimmed)?) };
+    let changed = replace_own(&mut CLIENT.write(), trimmed, client);
     clear_route_caches();
     if changed {
         if let Some(listener) = PROXY_LISTENER.get() {
@@ -583,27 +598,35 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
-    static SEEN: Lazy<parking_lot::Mutex<Vec<String>>> = Lazy::new(|| parking_lot::Mutex::new(Vec::new()));
-
-    fn record(value: &str) {
-        SEEN.lock().push(value.to_string());
+    // A local state: parallel tests that change the app-wide proxy cannot interleave.
+    #[test]
+    fn proxy_change_is_reported_once_and_clearing_empties_it() {
+        let mut st = ClientState::new();
+        let set = "http://127.0.0.1:61001";
+        let client = || Some(build_explicit_client(set).unwrap());
+        assert!(replace_own(&mut st, set, client()));
+        assert_eq!(st.own_raw, set);
+        assert!(st.own_client.is_some());
+        assert!(!replace_own(&mut st, set, client()), "same value is not a change");
+        st.sys_checked_at = Some(Instant::now());
+        assert!(replace_own(&mut st, "", None), "clearing is a change");
+        assert!(st.own_raw.is_empty());
+        assert!(st.own_client.is_none());
+        assert!(st.sys_checked_at.is_none(), "system proxy is read again after clearing");
+        assert!(!replace_own(&mut st, "", None), "clearing twice is not a change");
     }
 
-    // Other tests may change the proxy in parallel; every notification is still a change from the one before.
     #[test]
-    fn proxy_listener_hears_current_value_then_only_changes() {
-        on_proxy_change(record);
-        assert_eq!(SEEN.lock().len(), 1, "registration reports the current proxy");
-        for value in ["http://127.0.0.1:61001", "http://127.0.0.1:61001", " ", "", "socks5://127.0.0.1:61002"] {
-            set_proxy(value).unwrap();
-        }
-        assert!(set_proxy("not a url ://").is_err());
-        let seen = SEEN.lock().clone();
-        assert!(seen.windows(2).all(|w| w[0] != w[1]), "repeated notification: {seen:?}");
-        assert!(seen.iter().any(|v| v == "http://127.0.0.1:61001"));
-        assert!(seen.iter().any(|v| v == "socks5://127.0.0.1:61002"));
-        assert!(seen.iter().skip(1).all(|v| v.trim() == v), "notifies the trimmed value: {seen:?}");
-        set_proxy("").unwrap();
+    fn validation_rejects_without_repeating_the_address() {
+        assert!(validate_proxy("").is_ok());
+        assert!(validate_proxy(" http://127.0.0.1:7890 ").is_ok());
+        assert!(validate_proxy("socks4://127.0.0.1:1080").is_ok());
+        let err = validate_proxy("ftp://user:s3cret@127.0.0.1:21").unwrap_err().to_string();
+        assert!(err.contains("未保存") && !err.contains("s3cret"), "{err}");
+        assert!(validate_proxy("SOCKS5H://127.0.0.1:7891").is_ok());
+        assert!(validate_proxy("127.0.0.1:7890").is_ok());
+        let err = validate_proxy("http://user:s3cret@127.0.0.1:7890 bad").unwrap_err().to_string();
+        assert!(!err.contains("s3cret"), "{err}");
     }
 
     #[test]

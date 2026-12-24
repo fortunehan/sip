@@ -1,6 +1,6 @@
 /**
  * [INPUT]: macOS WebKit (WKWebsiteDataStore / WKHTTPCookieStore / WKWebsiteDataRecord / WKUIDelegate), AppKit (NSWindow), and Foundation (NSHTTPCookie / NSJSONSerialization)
- * [OUTPUT]: 清理等待超时返回失败。C ABI helpers sip_read_wk_cookies_json, sip_clear_wk_cookies, sip_wk_fetch_page_json, sip_wk_fetch_page_with_script, sip_open_native_login_window, sip_close_native_login_window, sip_native_login_window_is_open, sip_native_login_last_error, sip_native_login_current_url, and sip_free_cstr for ext/sip-native
+ * [OUTPUT]: 加载失败页说明登录窗使用 Sip 设置里的代理。清理等待超时返回失败。C ABI helpers sip_read_wk_cookies_json, sip_clear_wk_cookies, sip_wk_fetch_page_json, sip_wk_fetch_page_with_script, sip_open_native_login_window, sip_close_native_login_window, sip_native_login_window_is_open, sip_native_login_last_error, sip_native_login_current_url, and sip_free_cstr for ext/sip-native
  * [POS]: Native macOS Objective-C bridge reading HttpOnly cookies, clearing storage, and hosting popup-capable OAuth WKWebView login windows (Google/Apple Sign-In) sharing WKWebsiteDataStore.defaultDataStore
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -469,7 +469,7 @@ static NSString *sip_js_string_literal(NSString *raw) {
          "button:active{opacity:0.75;}"
          "</style></head><body><div class=\"card\">"
          "<h1>登录页面加载受阻</h1>"
-         "<p class=\"muted\">此登录窗口仅跟随系统代理或 TUN 模式（不读取 Sip 独立代理或浏览器扩展）。请确认系统代理已开启并允许访问目标站点后再重试。</p>"
+         "<p class=\"muted\">此登录窗口使用 Sip 设置里的代理（macOS 14 及以上），未设置时跟随系统代理或 TUN 模式，不读取浏览器扩展。刚改过代理时，新连接会用新设置，已建立的直连或旧代理连接可能仍被沿用；仍受阻时请完全退出 Sip 后重新打开。</p>"
          "<div class=\"err\">%@</div>"
          "<p class=\"muted\">也可以回到 Sip 弹窗，点击「改用浏览器凭证」直接粘贴已在浏览器登录的凭证。</p>"
          "<button type=\"button\" onclick=\"var u=%@;if(u){location.href=u;}\">重新加载</button>"

@@ -641,6 +641,9 @@ test("isBenignWebViewError 与 formatLoginLoadError 过滤重定向取消并说�
   expect(abortedMsg).toContain("系统代理");
   expect(abortedMsg).toContain("TUN");
   expect(abortedMsg).toContain("改用浏览器凭证");
+  expect(abortedMsg).toContain("Sip 设置里的代理");
+  expect(abortedMsg).toContain("完全退出 Sip 后重新打开");
+  expect(abortedMsg).not.toContain("不读取 Sip");
 
   const timeoutMsg = formatLoginLoadError("The request timed out.", "YouTube");
   expect(timeoutMsg).toContain("YouTube");
