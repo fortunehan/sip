@@ -152,7 +152,7 @@ src/webdav_client.rs: 统一同步传输层（SyncTransport），封装纯 Rust 
 src/app_sync.rs: 按划线改色时间合并颜色。同步音频随听字幕开关。同步退订以本机源 ID 记录远端删除时间。全站多端数据同步引擎（`_sip/sync/*.json`），基于 `SyncTransport` 实现订阅源与分组、播客/视频节目（`subcast-core`）、文章已读/收藏/元数据、跨模态金句划线、生词本 FSRS + 已认识词、AI 阅读记忆（`MEMORY.md`）与白名单安全设置（`settings.json`）的语义级无冲突合并、墓碑防复活与每域 ETag 快路径。
 src/book_webdav.rs: 独立合并书内划线颜色和批注。全站与书籍云同步统一编排引擎（同时支持本机云盘文件夹与 WebDAV 且数据格式 100% 互通），按 `AppSyncScopes` 调度书籍原件/进度/书签/划线/伴读与 `app_sync` 六大域同步，并以 `index.json` 的 `app_revision` 保持闲置态 1 次 `HEAD` 请求零传输快路径；状态查询默认关闭本机云盘目录探测（仅在用户打开云同步设置页时按需探测），避免启动阶段触发 macOS TCC 权限弹窗。
 src/recommendation_tests.rs: 检查短暂打开不改变权重。用隔离数据库对照订阅与跨媒体推荐。验证主题偏好、连载期号、短摘要转载和本地选文比例。
-src/test_state.rs: 合成配置不读取日常钥匙串。隔离标题快照。在独立目录初始化运行时、书籍库、订阅库和媒体库。仅供测试。
+src/test_state.rs: make_offline_test_state 不启动回环书籍服务，供禁网测试。合成配置不读取日常钥匙串。隔离标题快照。在独立目录初始化运行时、书籍库、订阅库和媒体库。仅供测试。
 src/media_request_tests.rs: 对跨月交谈和主动消息提供可控回执。捕获九位助理实际发出的请求。核对角色、上下文与推荐边界。本机模型记录播客请求。核对模型覆盖、个人偏好和长文片段还原。
 src/webdav_tests.rs: 本机 Mock WebDAV 与本地云盘双端集成测试，覆盖书籍无冲突合并、按需下载、网盘新书发现、墓碑删除、1 请求 ETag 快路径以及全站六大域双端同步合并与冲突保留。
 src/book_meta.rs: 查找作者和封面。按目录及子文件夹递归检查新书（跳过隐藏目录与包目录），以文件指纹和内容去重。
@@ -204,7 +204,8 @@ src/x_client.rs: X Cookie 直连 GraphQL 引擎（UserByScreenName、UserTweets�
 src/wk_cookies.rs: 为独立登录窗分配会话编号。只关闭相同会话。缺少原生登录窗时不引用 macOS 接口。仅 macOS 暴露废纸篓桥。封装跨平台原生 WebView 会话（macOS WKWebView + Windows WebView2 `CookieManager` 读取清理、代理参数注入 `format_chromium_proxy_arg`、离屏 `fetch_page_via_wkwebview` 提取、`supports_native_cookie_capture` 能力标记、公众号 URL token 解析与原生登录窗口 `native_login_last_error`/`native_login_current_url`），自动提取 X / 微博 / 即刻 / 知乎 / 小红书 / Reddit / 微信公众号后台 / YouTube / B 站 / TED 登录态。
 src/windows_cookies.rs: 关闭窗口取消队列中的打开请求。清理失败显露给调用方。初始化失败时清空等待队列并逐项答复。向 windows_reader 提供登录目录和代理参数。Windows 原生独立 WebView2 登录窗与 Cookie 桥接（专用 STA 线程、`ICoreWebView2EnvironmentOptions` 自动注入 Sip 生效代理、`ICoreWebView2CookieManager` 读取/清理 `HttpOnly` Cookie、原生允许 Google/Apple `NewWindowRequested` 子弹窗与中文加载失败诊断页）。
 src/word_atlas.rs: 词光（Word Atlas）富媒体词典增强层，通过 `https://words.qiaomu.ai` 懒加载并持久化缓存轻量索引、批量缩略图元信息查询（`/vocab/atlas/batch`）、词条分块、512px WebP 插画、英美/例句 MP3 音频及交互音效（`/vocab/atlas/sfx`），结合本地 SQLite 词典做词形还原匹配。
-src/wk_proxy.rs: 严格解析代理（http/https 走 HTTP CONNECT，socks5/socks5h 走 SOCKS5），先校验主机、端口、路径和认证，地址有效后才判定 SOCKS4/4a 不支持，不把它当 SOCKS5。设置保存前的校验和提示只在 macOS 桌面版生效，其他平台与 CLI 照旧；macOS 14 以下一律提示仍跟随系统代理。消息不含地址与凭据。桌面版（非测试、非 headless CLI）读入设置后订阅 `subcast_core::net::on_proxy_change`，最长等主线程 2 秒应用。WebKit 无法使用的已存代理改为新连接不联网，不直连；原生请求的 SOCKS4 政策不变。
+src/wk_proxy.rs: 仅 macOS 桌面版（非 headless CLI）：网页视图依据设置里实际保存的 proxy 字段，而不是 HTTP 客户端能否构建。缺失或空白为跟随系统，有效地址按 http/https→HTTP CONNECT、socks5/socks5h→SOCKS5 应用，无效或 SOCKS4/4a 的已存地址改为不联网配置，不回退系统代理。严格解析先校验主机、端口、路径和认证。`sync` 记录 WebKit 实际结果（已应用、排队、拒绝、系统版本过低），`status` 供设置页持续显示，消息不含地址与凭据。`SAVE_ORDER` 让写库与应用同序。测试可注入应用结果。
+src/wk_proxy_save_tests.rs: 仅 macOS 测试。用临时 SQLite 和真实保存函数覆盖部分保存保留代理、明确清空、无效输入不写入、旧库无效地址启动不回退、写库失败不切换、按实际结果提示与并发保存顺序。注入应用结果，不启动 WebKit，不联网。
 src/macos_wk_proxy.m: 为默认 `WKWebsiteDataStore`（NSH WebView、登录窗、离屏抓取）设置 `proxyConfigurations`（macOS 14+），无直连回退，清空恢复系统代理。任何线程调用都以最新一次为准，主线程上立即生效，其他线程有界等待。`sip_wk_apply_proxy_to_store` 让 PDF 与视频渲染的非持久存储在创建时复制当前代理，任务期间不随设置改变，任务结束随渲染对象释放。已建立的连接可能沿用旧路线。
 src/macos_cookies.m: 清理等待超时返回失败。读回执超时不保留字符串缓冲。macOS Objective-C WebKit 桥接，主队列安全读取/清理 `WKWebsiteDataStore.defaultDataStore` Cookie 与存储，提供按目标站点动态设置 `Referer` 的 `sip_wk_fetch_page_json` 离屏 SPA 页面提取，以及带完整 `WKUIDelegate` 子弹窗与 `WKNavigationDelegate` 加载失败中文诊断页支持的原生 OAuth 登录窗口（`sip_open_native_login_window`/`sip_close_native_login_window`/`sip_native_login_last_error`，支持 X 与 Reddit Google/Apple 登录弹窗）。
 src/stats.rs: 收藏合计只含有原文的文章与仍在库的单集。聚合播客视频、电子书、微信读书、文章、动态、金句与生词数据。记录跨模态学习心跳并生成 AI 学习画像。

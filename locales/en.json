@@ -39,9 +39,9 @@
     "length": "Over 500 characters. Try a shorter answer."
   },
   "release054": {
-    "scope": "On macOS 14 or later, in-app web pages, sign-in windows and page exports use the proxy set in Settings, over HTTP, HTTPS or SOCKS5. An invalid address is not saved, and Sip says why.",
-    "switch": "After a proxy change, new connections use it right away. Connections already open, direct or through the old proxy, may keep their route for a while; quit Sip completely and reopen it to switch everything.",
-    "clear": "Clearing the proxy returns to the system proxy, and local services such as the reading engine always connect directly. Web pages cannot use SOCKS4: with one set, their new connections stay offline and Sip tells you."
+    "scope": "On macOS 14 or later, in-app web pages, sign-in windows and page exports use the proxy saved in Settings, over HTTP, HTTPS or SOCKS5. An invalid address is not saved, and Sip says why.",
+    "switch": "After a proxy change, new web view connections use it, and Settings show what was actually applied. Connections already open may keep their route; quit Sip completely and reopen it to switch everything. Page exports use it from the next export.",
+    "clear": "On macOS, only clearing the proxy returns web pages to the system proxy; changing other settings leaves the saved proxy alone. Local services such as the reading engine do not go through the proxy."
   },
   "release053": {
     "everyinfra": "With EveryInfra configured, Discover adds prefix-free quick scopes and the learning assistant searches the web, news, academic papers, Xiaohongshu, and more in natural language with clickable profile previews.",

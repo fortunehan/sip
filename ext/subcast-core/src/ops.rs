@@ -3225,6 +3225,14 @@ pub fn set_settings(ctx: &CoreCtx, settings: &Value) -> Result<()> {
     db::set_setting(&ctx.db.lock(), "app", &settings.to_string())
 }
 
+/// Writes first and applies only what was written: a failed write changes nothing at run time.
+/// Used by Sip's macOS desktop settings; `set_settings` keeps its order for everyone else.
+pub fn store_settings(ctx: &CoreCtx, settings: &Value) -> Result<()> {
+    db::set_setting(&ctx.db.lock(), "app", &settings.to_string())?;
+    apply_runtime_settings(settings);
+    Ok(())
+}
+
 pub async fn refresh_config_with<F>(ctx: &CoreCtx, pubkey: &str, verify: F) -> Result<Value>
 where
     F: FnOnce(&str, &[u8], &str) -> Result<()>,

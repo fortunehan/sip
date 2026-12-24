@@ -1,7 +1,7 @@
 /**
- * [INPUT]: subcast_core::net::on_proxy_change, reqwest::Url, urlencoding, src/macos_wk_proxy.m C ABI on macOS
- * [OUTPUT]: exports install, check_new_setting, parse, WebProxy, ProxyIssue
- * [POS]: macOS WKWebViews follow the proxy set in Sip from startup and after each change. Settings are checked before saving. Other platforms are untouched.
+ * [INPUT]: subcast_core::ops::get_settings (the saved proxy), state::is_headless_cli_mode, reqwest::Url, urlencoding, src/macos_wk_proxy.m C ABI on macOS
+ * [OUTPUT]: exports install, sync, status, saved_intent, check_new_setting, settings_check_applies, SAVE_ORDER, parse, WebProxy, ProxyIssue, Applied
+ * [POS]: macOS desktop only: WKWebViews follow the proxy saved in Sip's settings (not the HTTP client's), applied after the write in save order. Settings show the actual WebKit outcome. Other platforms and the CLI are untouched.
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 use reqwest::Url;
@@ -48,10 +48,7 @@ const PORT: &str = "代理端口无效，请填写 1 到 65535 之间的端口�
 const PATH: &str = "代理地址只填协议、主机和端口，不能带路径或参数。";
 const PASSWORD_ONLY: &str = "代理地址里有密码但没有用户名，请补上用户名或去掉密码。";
 const SCHEME: &str = "不支持这种代理协议，请使用 http、https、socks5 或 socks5h。";
-pub const SOCKS4: &str = "代理已保存，音视频等其他请求照常使用它。网页、登录窗口和网页导出不支持 SOCKS4/SOCKS4a，它们的新连接不再联网（本机内容除外）；已建立的连接可能沿用原路线，完全退出 Sip 后重新打开即可全部停止。需要网页联网请改用 HTTP、HTTPS 或 SOCKS5 代理。";
-pub const OLD_MACOS: &str = "代理已保存。网页、登录窗口和网页导出需要 macOS 14 或更高版本才能使用它，在此之前仍跟随系统代理。";
-pub const SWITCHED: &str = "代理已保存。网页、登录窗口和网页导出的新连接立即使用它；已建立的连接可能沿用原路线，完全退出 Sip 后重新打开即可全部切换。";
-pub const CLEARED: &str = "代理已清空。网页、登录窗口和网页导出的新连接改为跟随系统代理；已建立的连接可能沿用原路线，完全退出 Sip 后重新打开即可全部切换。";
+const SOCKS4: &str = "网页视图不支持 SOCKS4/SOCKS4a 代理。";
 
 /// Reads the proxy setting the way WebKit will use it. Credentials are only ever returned, never logged.
 pub fn parse(raw: &str) -> Result<WebProxy, ProxyIssue> {
@@ -128,7 +125,7 @@ pub fn parse(raw: &str) -> Result<WebProxy, ProxyIssue> {
     })
 }
 
-/// Settings check proxies only in the macOS desktop app; other platforms and the CLI keep their old behaviour.
+/// The WebView proxy follows Sip's settings only in the macOS desktop app; other platforms and the CLI keep their old behaviour.
 pub fn settings_check_applies() -> bool {
     check_applies(
         cfg!(target_os = "macos"),
@@ -140,28 +137,117 @@ fn check_applies(macos: bool, headless_cli: bool) -> bool {
     macos && !headless_cli
 }
 
-/// Checks a changed proxy typed into Settings (macOS desktop only).
-/// Err: do not save, keep the old value. Ok(note): saved; tells the user what web pages do now.
-pub fn check_new_setting(raw: &str) -> Result<&'static str, &'static str> {
-    decide(raw, webkit_supports_proxy())
+/// The proxy the user explicitly saved: `None` when the field is missing or blank.
+pub fn saved_intent(settings: &serde_json::Value) -> Option<&str> {
+    settings["proxy"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
 }
 
-fn decide(raw: &str, webkit_has_proxy_api: bool) -> Result<&'static str, &'static str> {
+/// Checks a changed proxy before Settings write anything. Err: keep the old value.
+/// SOCKS4 is saved: Sip's own requests can use it; web pages get no route.
+pub fn check_new_setting(raw: &str) -> Result<(), &'static str> {
     match parse(raw) {
         Err(ProxyIssue::Invalid(m)) => Err(m),
-        // Before macOS 14 WebKit cannot take any proxy: web pages keep the system route whatever was typed.
-        Ok(WebProxy::System) if webkit_has_proxy_api => Ok(CLEARED),
-        Ok(WebProxy::System) => Ok(""),
-        _ if !webkit_has_proxy_api => Ok(OLD_MACOS),
-        Err(ProxyIssue::Unsupported(m)) => Ok(m),
-        Ok(_) => Ok(SWITCHED),
+        _ => Ok(()),
     }
 }
 
-/// Applies the proxy set in Sip to WebKit now and after every change. Desktop app only: not the headless CLI.
-pub fn install() {
-    #[cfg(target_os = "macos")]
-    subcast_core::net::on_proxy_change(apply);
+/// What WebKit did with a route.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Applied {
+    Applied,
+    /// Handed to the main thread, which was still busy when the wait ended.
+    Queued,
+    /// WebKit refused the endpoint; it keeps its previous configuration.
+    Rejected,
+    /// Older than macOS 14: WebKit follows the system proxy.
+    UnsupportedOs,
+}
+
+type Applier = fn(&WebProxy) -> Applied;
+static APPLIER: std::sync::RwLock<Applier> = std::sync::RwLock::new(webkit_apply);
+static STATUS: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex::new(None);
+/// Held across "write the settings, then apply them", so WebKit sees saves in the order they were written.
+pub static SAVE_ORDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+const BOUNDARY: &str = "已建立的连接可能沿用原路线，完全退出 Sip 后重新打开即可全部切换。网页导出从下一次导出开始使用。";
+
+/// Applies the saved intent to WebKit and records the outcome Settings show. `changed`: the user just saved it.
+pub fn sync(intent: Option<&str>, changed: bool) -> serde_json::Value {
+    let (route, reason) = match intent.map(parse) {
+        None | Some(Ok(WebProxy::System)) => (WebProxy::System, None),
+        Some(Ok(route)) => (route, None),
+        Some(Err(issue)) => (WebProxy::Blocked, Some(issue.message())),
+    };
+    let applier = *APPLIER.read().unwrap_or_else(|e| e.into_inner());
+    let outcome = applier(&route);
+    let status = describe(&route, reason, outcome, changed);
+    *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = Some(status.clone());
+    status
+}
+
+/// The last outcome, for the Settings page.
+pub fn status() -> Option<serde_json::Value> {
+    STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn describe(
+    route: &WebProxy,
+    reason: Option<&str>,
+    outcome: Applied,
+    changed: bool,
+) -> serde_json::Value {
+    let boundary = if changed { BOUNDARY } else { "" };
+    let (state, message) = match (outcome, route) {
+        (Applied::UnsupportedOs, WebProxy::System) => {
+            ("system", "网页视图跟随系统代理。".to_string())
+        }
+        (Applied::UnsupportedOs, _) => (
+            "unsupportedOs",
+            "网页视图需要 macOS 14 或更高版本才能使用 Sip 的代理，目前跟随系统代理。".to_string(),
+        ),
+        (Applied::Queued, _) => (
+            "queued",
+            "代理已保存，网页视图尚未应用：主线程正忙，空闲后自动应用。".to_string(),
+        ),
+        (Applied::Rejected, _) => (
+            "rejected",
+            "代理已保存，但网页视图拒绝了这个地址，仍保持之前的设置。".to_string(),
+        ),
+        (Applied::Applied, WebProxy::System) => (
+            "system",
+            format!("网页视图的新连接跟随系统代理。{boundary}"),
+        ),
+        (Applied::Applied, WebProxy::Blocked) => (
+            "blocked",
+            format!(
+                "网页视图无法使用已保存的代理：{}网页视图没有改用系统代理，请修改或清空代理地址。{boundary}",
+                reason.unwrap_or("")
+            ),
+        ),
+        (Applied::Applied, _) => (
+            "proxy",
+            format!("网页视图的新连接使用 Sip 的代理。{boundary}"),
+        ),
+    };
+    serde_json::json!({ "state": state, "message": message.trim_end() })
+}
+
+/// At startup (desktop app only, not the headless CLI): applies the proxy saved in the settings, not the one
+/// the HTTP client could build, so a saved address WebKit cannot use never falls back to the system proxy.
+pub fn install(ctx: &subcast_core::ctx::CoreCtx) {
+    if !settings_check_applies() {
+        return;
+    }
+    let settings = subcast_core::ops::get_settings(ctx).unwrap_or(serde_json::Value::Null);
+    sync(saved_intent(&settings), false);
+}
+
+#[cfg(test)]
+pub(crate) fn set_applier(applier: Applier) {
+    *APPLIER.write().unwrap_or_else(|e| e.into_inner()) = applier;
 }
 
 #[cfg(target_os = "macos")]
@@ -169,7 +255,6 @@ mod ffi {
     use std::os::raw::{c_char, c_int};
 
     unsafe extern "C" {
-        pub fn sip_wk_proxy_supported() -> c_int;
         pub fn sip_wk_set_proxy(
             kind: c_int,
             host: *const c_char,
@@ -181,44 +266,40 @@ mod ffi {
     }
 }
 
-fn webkit_supports_proxy() -> bool {
-    #[cfg(target_os = "macos")]
-    return unsafe { ffi::sip_wk_proxy_supported() } == 1;
-    #[cfg(not(target_os = "macos"))]
-    false
-}
-
 /// Longest wait for the main thread, so a save or the first request returns after WebKit has the proxy.
 #[cfg(target_os = "macos")]
 const APPLY_WAIT_MS: i32 = 2000;
 
 #[cfg(target_os = "macos")]
-fn apply(raw: &str) {
+fn webkit_apply(route: &WebProxy) -> Applied {
     use std::ffi::CString;
-    let route = parse(raw).unwrap_or_else(|issue| {
-        eprintln!("[sip] WebView proxy: {}", issue.message());
-        WebProxy::Blocked
-    });
+    let none = (String::new(), String::new());
     let (kind, host, port, auth) = match route {
-        WebProxy::System => (0, String::new(), 0, None),
+        WebProxy::System => (0, "", 0, &none),
         WebProxy::Http {
             tls,
             host,
             port,
             auth,
-        } => (if tls { 2 } else { 1 }, host, port, auth),
-        WebProxy::Socks5 { host, port, auth } => (3, host, port, auth),
-        WebProxy::Blocked => (4, String::new(), 0, None),
+        } => (
+            if *tls { 2 } else { 1 },
+            host.as_str(),
+            *port,
+            auth.as_ref().unwrap_or(&none),
+        ),
+        WebProxy::Socks5 { host, port, auth } => {
+            (3, host.as_str(), *port, auth.as_ref().unwrap_or(&none))
+        }
+        WebProxy::Blocked => (4, "", 0, &none),
     };
-    let (user, password) = auth.unwrap_or_default();
     let (Ok(host), Ok(user), Ok(password)) = (
         CString::new(host),
-        CString::new(user),
-        CString::new(password),
+        CString::new(auth.0.as_str()),
+        CString::new(auth.1.as_str()),
     ) else {
-        return;
+        return Applied::Rejected;
     };
-    let rc = unsafe {
+    match unsafe {
         ffi::sip_wk_set_proxy(
             kind,
             host.as_ptr(),
@@ -227,15 +308,17 @@ fn apply(raw: &str) {
             password.as_ptr(),
             APPLY_WAIT_MS,
         )
-    };
-    match rc {
-        -1 => eprintln!(
-            "[sip] WebView proxy needs macOS 14 or later; web pages follow the system proxy"
-        ),
-        -3 => eprintln!("[sip] WebView proxy queued: the main thread is busy"),
-        -2 => eprintln!("[sip] WebView proxy unchanged: WebKit rejected the proxy endpoint"),
-        _ => {}
+    } {
+        0 => Applied::Applied,
+        -1 => Applied::UnsupportedOs,
+        -3 => Applied::Queued,
+        _ => Applied::Rejected,
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn webkit_apply(_: &WebProxy) -> Applied {
+    Applied::UnsupportedOs
 }
 
 #[cfg(test)]
@@ -390,39 +473,6 @@ mod tests {
             parse("https://127.0.0.1:443").unwrap(),
             http(true, "127.0.0.1", 443, None)
         );
-    }
-
-    #[test]
-    fn notes_for_macos_14_and_later() {
-        assert_eq!(decide("http://127.0.0.1:7890", true), Ok(SWITCHED));
-        assert_eq!(decide("socks5h://127.0.0.1:7891", true), Ok(SWITCHED));
-        assert_eq!(decide("", true), Ok(CLEARED));
-        assert_eq!(decide("socks4://127.0.0.1:1080", true), Ok(SOCKS4));
-        assert_eq!(decide("socks4://127.0.0.1:0", true), Err(PORT));
-        assert_eq!(
-            decide("http://:pw@127.0.0.1:3128", true),
-            Err(PASSWORD_ONLY)
-        );
-        for note in [SWITCHED, CLEARED, SOCKS4] {
-            assert!(
-                note.contains("已建立的连接可能沿用原路线")
-                    && note.contains("完全退出 Sip 后重新打开"),
-                "{note}"
-            );
-        }
-        assert!(
-            !SOCKS4.contains("已停止联网"),
-            "open connections are not claimed to be cut"
-        );
-    }
-
-    #[test]
-    fn older_macos_reports_the_system_route_not_a_block() {
-        assert_eq!(decide("http://127.0.0.1:7890", false), Ok(OLD_MACOS));
-        assert_eq!(decide("socks4://127.0.0.1:1080", false), Ok(OLD_MACOS));
-        assert_eq!(decide("", false), Ok(""));
-        assert_eq!(decide("socks4://127.0.0.1:0", false), Err(PORT));
-        assert!(OLD_MACOS.contains("跟随系统代理") && !OLD_MACOS.contains("不再联网"));
     }
 
     #[test]

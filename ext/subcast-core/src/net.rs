@@ -1,7 +1,6 @@
 //! One HTTP client for the whole app, rebuilt when the proxy setting changes.
 //! With no proxy configured, the system proxy (macOS/Windows settings, or HTTP(S)_PROXY) is used.
-//! `on_proxy_change` lets the host mirror the proxy set in SubCast (Sip's macOS WebViews).
-//! `validate_proxy` checks a new address before Settings save it.
+//! `validate_proxy` checks a new address before Sip's macOS Settings save it.
 use anyhow::{anyhow, Result};
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
@@ -372,19 +371,6 @@ fn clear_route_caches() {
     crate::asr::reset_cookie_hint();
 }
 
-static PROXY_LISTENER: once_cell::sync::OnceCell<fn(&str)> = once_cell::sync::OnceCell::new();
-/// Keeps concurrent `set_proxy` calls and their notifications in one order.
-static SET_PROXY: Lazy<parking_lot::Mutex<()>> = Lazy::new(|| parking_lot::Mutex::new(()));
-
-/// Calls `listener` with the proxy set in SubCast now and after every change ("" when cleared).
-/// Only the first listener is kept.
-pub fn on_proxy_change(listener: fn(&str)) {
-    let _order = SET_PROXY.lock();
-    if PROXY_LISTENER.set(listener).is_ok() {
-        listener(&proxy());
-    }
-}
-
 /// Checks a proxy before it is saved. The message never repeats the address, which may hold credentials.
 pub fn validate_proxy(proxy: &str) -> Result<()> {
     let trimmed = proxy.trim();
@@ -401,28 +387,24 @@ pub fn validate_proxy(proxy: &str) -> Result<()> {
     build_explicit_client(trimmed).map(|_| ()).map_err(|_| invalid())
 }
 
-/// Records the proxy set in SubCast; `client` is `None` when cleared. Returns whether it changed.
-fn replace_own(st: &mut ClientState, trimmed: &str, client: Option<reqwest::Client>) -> bool {
-    let changed = st.own_raw != trimmed;
-    st.own_raw = trimmed.to_string();
-    if client.is_none() {
-        st.sys_checked_at = None;
-    }
-    st.own_client = client;
-    changed
-}
-
 pub fn set_proxy(proxy: &str) -> Result<()> {
-    let _order = SET_PROXY.lock();
     let trimmed = proxy.trim();
-    let client = if trimmed.is_empty() { None } else { Some(build_explicit_client(trimmed)?) };
-    let changed = replace_own(&mut CLIENT.write(), trimmed, client);
-    clear_route_caches();
-    if changed {
-        if let Some(listener) = PROXY_LISTENER.get() {
-            listener(trimmed);
+    if trimmed.is_empty() {
+        {
+            let mut st = CLIENT.write();
+            st.own_raw.clear();
+            st.own_client = None;
+            st.sys_checked_at = None;
+        }
+    } else {
+        let client = build_explicit_client(trimmed)?;
+        {
+            let mut st = CLIENT.write();
+            st.own_raw = trimmed.to_string();
+            st.own_client = Some(client);
         }
     }
+    clear_route_caches();
     Ok(())
 }
 
@@ -597,24 +579,6 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
-
-    // A local state: parallel tests that change the app-wide proxy cannot interleave.
-    #[test]
-    fn proxy_change_is_reported_once_and_clearing_empties_it() {
-        let mut st = ClientState::new();
-        let set = "http://127.0.0.1:61001";
-        let client = || Some(build_explicit_client(set).unwrap());
-        assert!(replace_own(&mut st, set, client()));
-        assert_eq!(st.own_raw, set);
-        assert!(st.own_client.is_some());
-        assert!(!replace_own(&mut st, set, client()), "same value is not a change");
-        st.sys_checked_at = Some(Instant::now());
-        assert!(replace_own(&mut st, "", None), "clearing is a change");
-        assert!(st.own_raw.is_empty());
-        assert!(st.own_client.is_none());
-        assert!(st.sys_checked_at.is_none(), "system proxy is read again after clearing");
-        assert!(!replace_own(&mut st, "", None), "clearing twice is not a change");
-    }
 
     #[test]
     fn validation_rejects_without_repeating_the_address() {

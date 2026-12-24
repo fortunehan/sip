@@ -60,6 +60,8 @@ mod video_prompt;
 mod video_stage_runtime;
 mod transcript_history;
 mod wk_proxy;
+#[cfg(all(test, target_os = "macos"))]
+mod wk_proxy_save_tests;
 mod study;
 mod transcription;
 mod reading_cache;

@@ -1338,8 +1338,10 @@ export interface UnifiedSettings {
   hasImageCustomKey?: boolean;
   dataDir?: string;
   subcastDataDir?: string;
-  /** Set only by a save whose proxy web pages cannot use as typed. */
+  /** macOS desktop: what WebKit actually did with the proxy changed by this save. */
   proxyNotice?: string;
+  /** macOS desktop: the last WebKit outcome for the saved proxy. */
+  webviewProxy?: { state: string; message: string } | null;
 }
 
 export type SettingsPrimarySectionId =

@@ -264,7 +264,7 @@ impl SipState {
                 }
                 // The desktop app only. The headless CLI has no web views and must not start WebKit.
                 if !cfg!(test) && !headless {
-                    crate::wk_proxy::install();
+                    crate::wk_proxy::install(&subcast);
                 }
                 crate::transcript_history::install(&subcast.db.lock())?;
                 let arc = Arc::new(SipState {
