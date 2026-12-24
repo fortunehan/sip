@@ -641,13 +641,36 @@ test("isBenignWebViewError 与 formatLoginLoadError 过滤重定向取消并说�
   expect(abortedMsg).toContain("系统代理");
   expect(abortedMsg).toContain("TUN");
   expect(abortedMsg).toContain("改用浏览器凭证");
-  expect(abortedMsg).toContain("Sip 设置里的代理");
-  expect(abortedMsg).toContain("完全退出 Sip 后重新打开");
-  expect(abortedMsg).not.toContain("不读取 Sip");
 
   const timeoutMsg = formatLoginLoadError("The request timed out.", "YouTube");
   expect(timeoutMsg).toContain("YouTube");
   expect(timeoutMsg).toContain("超时");
+});
+
+test("formatLoginLoadError 只在 macOS 说明 Sip 代理，其他平台保留原提示", () => {
+  const cases = [
+    ["The connection was aborted.", "X"],
+    ["The request timed out.", "YouTube"],
+    ["Could not connect to the server.", "B 站"],
+    ["Unknown failure", undefined],
+  ] as const;
+  expect(cases.map(([raw, label]) => formatLoginLoadError(raw, label, false))).toEqual([
+    "X 登录页连接被中断（The connection was aborted.）。内置登录窗仅跟随系统代理或 TUN 模式（不读取 Sip 独立代理或浏览器扩展），请检查代理后重试，或改用浏览器凭证登录。",
+    "YouTube 登录页连接超时（The request timed out.）。请确认系统代理或 TUN 模式已正常接管该站点，也可直接改用浏览器凭证登录。",
+    "无法连接 B 站 登录页（Could not connect to the server.）。内置登录窗仅跟随系统代理或 TUN 模式，请检查网络与代理设置后重试。",
+    "页面加载受阻（Unknown failure），请检查系统代理或 TUN 模式后重试。",
+  ]);
+  for (const [raw, label] of cases) {
+    const mac = formatLoginLoadError(raw, label, true);
+    expect(mac).toContain("macOS 14 及以上");
+    expect(mac).toContain("Sip 设置里的代理（HTTP、HTTPS 或 SOCKS5）");
+    expect(mac).toContain("系统代理或 TUN 模式");
+    expect(mac).toContain("已建立的连接可能沿用原路线");
+    expect(mac).toContain("完全退出 Sip 后重新打开");
+    expect(mac).not.toContain("不读取 Sip");
+  }
+  expect(formatLoginLoadError("The connection was aborted.", "X", true)).toContain("改用浏览器凭证");
+  expect(formatLoginLoadError("The request timed out.", "YouTube", true)).toContain("超时");
 });
 
 test("X 登录弹窗支持独立窗口提示并可切换至浏览器凭证模式保存", async () => {

@@ -469,7 +469,7 @@ static NSString *sip_js_string_literal(NSString *raw) {
          "button:active{opacity:0.75;}"
          "</style></head><body><div class=\"card\">"
          "<h1>登录页面加载受阻</h1>"
-         "<p class=\"muted\">此登录窗口使用 Sip 设置里的代理（macOS 14 及以上），未设置时跟随系统代理或 TUN 模式，不读取浏览器扩展。刚改过代理时，新连接会用新设置，已建立的直连或旧代理连接可能仍被沿用；仍受阻时请完全退出 Sip 后重新打开。</p>"
+         "<p class=\"muted\">macOS 14 及以上，此登录窗口使用 Sip 设置里的代理（HTTP、HTTPS 或 SOCKS5），未设置时跟随系统代理或 TUN 模式，不读取浏览器扩展。刚改过代理时，新连接会用新设置，已建立的连接可能沿用原路线；仍受阻时请完全退出 Sip 后重新打开。</p>"
          "<div class=\"err\">%@</div>"
          "<p class=\"muted\">也可以回到 Sip 弹窗，点击「改用浏览器凭证」直接粘贴已在浏览器登录的凭证。</p>"
          "<button type=\"button\" onclick=\"var u=%@;if(u){location.href=u;}\">重新加载</button>"

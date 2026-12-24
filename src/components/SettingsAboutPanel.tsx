@@ -1,10 +1,11 @@
 /**
  * [INPUT]: updaterPhase 切换操作区。updaterState 只向进度条和状态文字提供下载进度。desktopFiles 提供本机路径或文件操作文案。SettingsJump 接收设置卡片位置。SIP_ACCENT 提供品牌橙。depends on ArtControls, nsh primitives (effect, Image, openUrl, signal, Text, View), Input from "nsh/base", store/updater (global auto-updater singleton with background download, installOnQuit, skip-version, and speed/ETA telemetry), utils/updater (formatUpdateBytes, formatLastChecked), SettingsPrimitives (SettingsSwitchRow), bundled QR assets (about-wechat-qr.jpg, about-reward-qr.png), sipApi, appStore, Icons
- * [OUTPUT]: 保存代理时显示原生端给出的网页去向提示。下载按钮首帧显示忙碌态。分类查看和清理磁盘缓存。列出阅读与播放快捷键。关于页提供使用指南入口与全局后台增量自动更新（支持自动静默下载与退出时安装、实时速度/ETA进度条、离开页面不中断、可取消、跳过此版本、智能错误诊断与断点续传重试、GitHub 手动下载兜底）。exports SettingsGeneralSection and SettingsAboutSection
+ * [OUTPUT]: 仅 macOS 在代理输入框下说明网页代理范围与切换边界，保存时显示原生端给出的网页去向提示。下载按钮首帧显示忙碌态。分类查看和清理磁盘缓存。列出阅读与播放快捷键。关于页提供使用指南入口与全局后台增量自动更新（支持自动静默下载与退出时安装、实时速度/ETA进度条、离开页面不中断、可取消、跳过此版本、智能错误诊断与断点续传重试、GitHub 手动下载兜底）。exports SettingsGeneralSection and SettingsAboutSection
  * [POS]: Network/General and About/Update sections inside standalone SettingsView
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { desktopFiles } from "../utils/desktopFiles";
+import { isMacPlatform } from "../utils/desktopPlatform";
 import { settingAnchor } from "./SettingsJump";
 import { SIP_ACCENT } from "../utils/tokens";
 import { effect, Image, openUrl, signal, Text, View } from "nsh";
@@ -237,6 +238,11 @@ export function SettingsGeneralSection() {
               class="text-[13px] text-foreground"
             />
           </View>
+          <If when={isMacPlatform()}>
+            <Text id="settings-proxy-webview-note" class="text-[11px] leading-[16px] text-muted-foreground">
+              macOS 14 及以上，网页、登录窗口和网页导出也使用此代理（HTTP、HTTPS 或 SOCKS5）。修改后新连接立即生效，已建立的连接可能沿用原路线，完全退出 Sip 后重新打开即可全部切换。
+            </Text>
+          </If>
         </View>
         <View class="gap-1.5">
           <Text class="text-[11.5px] font-medium text-muted-foreground">乔木 RSS 服务地址</Text>

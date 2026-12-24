@@ -48,8 +48,10 @@ const PORT: &str = "代理端口无效，请填写 1 到 65535 之间的端口�
 const PATH: &str = "代理地址只填协议、主机和端口，不能带路径或参数。";
 const PASSWORD_ONLY: &str = "代理地址里有密码但没有用户名，请补上用户名或去掉密码。";
 const SCHEME: &str = "不支持这种代理协议，请使用 http、https、socks5 或 socks5h。";
-pub const SOCKS4: &str = "Sip 的网页视图不支持 SOCKS4/SOCKS4a 代理。代理已保存，音视频等其他请求照常使用它；网页、登录窗口和网页导出已停止联网（本机内容除外）。请改用 HTTP 或 SOCKS5 代理。";
+pub const SOCKS4: &str = "代理已保存，音视频等其他请求照常使用它。网页、登录窗口和网页导出不支持 SOCKS4/SOCKS4a，它们的新连接不再联网（本机内容除外）；已建立的连接可能沿用原路线，完全退出 Sip 后重新打开即可全部停止。需要网页联网请改用 HTTP、HTTPS 或 SOCKS5 代理。";
 pub const OLD_MACOS: &str = "代理已保存。网页、登录窗口和网页导出需要 macOS 14 或更高版本才能使用它，在此之前仍跟随系统代理。";
+pub const SWITCHED: &str = "代理已保存。网页、登录窗口和网页导出的新连接立即使用它；已建立的连接可能沿用原路线，完全退出 Sip 后重新打开即可全部切换。";
+pub const CLEARED: &str = "代理已清空。网页、登录窗口和网页导出的新连接改为跟随系统代理；已建立的连接可能沿用原路线，完全退出 Sip 后重新打开即可全部切换。";
 
 /// Reads the proxy setting the way WebKit will use it. Credentials are only ever returned, never logged.
 pub fn parse(raw: &str) -> Result<WebProxy, ProxyIssue> {
@@ -74,10 +76,11 @@ pub fn parse(raw: &str) -> Result<WebProxy, ProxyIssue> {
         }
     })?;
     let scheme = url.scheme();
-    let socks = match scheme {
-        "http" | "https" => false,
-        "socks5" | "socks5h" => true,
-        "socks4" | "socks4a" => return Err(ProxyIssue::Unsupported(SOCKS4)),
+    // SOCKS4 is checked like the others and reported unsupported only once the address itself is valid.
+    let (socks, socks4) = match scheme {
+        "http" | "https" => (false, false),
+        "socks5" | "socks5h" => (true, false),
+        "socks4" | "socks4a" => (true, true),
         _ => return Err(ProxyIssue::Invalid(SCHEME)),
     };
     let host = match url.host_str() {
@@ -110,6 +113,9 @@ pub fn parse(raw: &str) -> Result<WebProxy, ProxyIssue> {
         (true, true) => None,
         _ => Some((user, password)),
     };
+    if socks4 {
+        return Err(ProxyIssue::Unsupported(SOCKS4));
+    }
     Ok(if socks {
         WebProxy::Socks5 { host, port, auth }
     } else {
@@ -122,18 +128,33 @@ pub fn parse(raw: &str) -> Result<WebProxy, ProxyIssue> {
     })
 }
 
-/// Checks a proxy typed into Settings before it is saved.
-/// Err: do not save, keep the old value. Ok(Some(note)): save, and tell the user what web pages will do.
-pub fn check_new_setting(raw: &str) -> Result<Option<&'static str>, &'static str> {
-    if !cfg!(target_os = "macos") {
-        return Ok(None);
-    }
+/// Settings check proxies only in the macOS desktop app; other platforms and the CLI keep their old behaviour.
+pub fn settings_check_applies() -> bool {
+    check_applies(
+        cfg!(target_os = "macos"),
+        crate::state::is_headless_cli_mode(),
+    )
+}
+
+fn check_applies(macos: bool, headless_cli: bool) -> bool {
+    macos && !headless_cli
+}
+
+/// Checks a changed proxy typed into Settings (macOS desktop only).
+/// Err: do not save, keep the old value. Ok(note): saved; tells the user what web pages do now.
+pub fn check_new_setting(raw: &str) -> Result<&'static str, &'static str> {
+    decide(raw, webkit_supports_proxy())
+}
+
+fn decide(raw: &str, webkit_has_proxy_api: bool) -> Result<&'static str, &'static str> {
     match parse(raw) {
         Err(ProxyIssue::Invalid(m)) => Err(m),
-        Err(ProxyIssue::Unsupported(m)) => Ok(Some(m)),
-        Ok(WebProxy::System) => Ok(None),
-        Ok(_) if !webkit_supports_proxy() => Ok(Some(OLD_MACOS)),
-        Ok(_) => Ok(None),
+        // Before macOS 14 WebKit cannot take any proxy: web pages keep the system route whatever was typed.
+        Ok(WebProxy::System) if webkit_has_proxy_api => Ok(CLEARED),
+        Ok(WebProxy::System) => Ok(""),
+        _ if !webkit_has_proxy_api => Ok(OLD_MACOS),
+        Err(ProxyIssue::Unsupported(m)) => Ok(m),
+        Ok(_) => Ok(SWITCHED),
     }
 }
 
@@ -330,16 +351,96 @@ mod tests {
     }
 
     #[test]
-    fn settings_check_follows_the_platform() {
-        let bad = check_new_setting("http://:pw@127.0.0.1:3128");
-        let socks4 = check_new_setting("socks4://127.0.0.1:1080");
-        assert_eq!(check_new_setting(""), Ok(None));
-        if cfg!(target_os = "macos") {
-            assert_eq!(bad, Err(PASSWORD_ONLY));
-            assert_eq!(socks4, Ok(Some(SOCKS4)));
-        } else {
-            assert_eq!(bad, Ok(None));
-            assert_eq!(socks4, Ok(None));
+    fn socks4_address_is_validated_before_it_is_called_unsupported() {
+        let cases = [
+            ("socks4://127.0.0.1:0", ProxyIssue::Invalid(PORT)),
+            ("socks4://127.0.0.1:70000", ProxyIssue::Invalid(PORT)),
+            ("socks4a://127.0.0.1:1080/x", ProxyIssue::Invalid(PATH)),
+            (
+                "socks4://:pw@127.0.0.1:1080",
+                ProxyIssue::Invalid(PASSWORD_ONLY),
+            ),
+            ("socks4://", ProxyIssue::Invalid(FORMAT)),
+            ("socks4://127.0.0.1", ProxyIssue::Unsupported(SOCKS4)),
+            (
+                "socks4a://u:p@proxy.example:1080",
+                ProxyIssue::Unsupported(SOCKS4),
+            ),
+        ];
+        for (raw, want) in cases {
+            assert_eq!(parse(raw).unwrap_err(), want, "{raw}");
         }
+    }
+
+    #[test]
+    fn port_boundaries() {
+        assert_eq!(
+            parse("http://127.0.0.1:1").unwrap(),
+            http(false, "127.0.0.1", 1, None)
+        );
+        assert_eq!(
+            parse("http://127.0.0.1:65535").unwrap(),
+            http(false, "127.0.0.1", 65535, None)
+        );
+        assert_eq!(
+            parse("http://127.0.0.1:65536").unwrap_err(),
+            ProxyIssue::Invalid(PORT)
+        );
+        assert_eq!(
+            parse("https://127.0.0.1:443").unwrap(),
+            http(true, "127.0.0.1", 443, None)
+        );
+    }
+
+    #[test]
+    fn notes_for_macos_14_and_later() {
+        assert_eq!(decide("http://127.0.0.1:7890", true), Ok(SWITCHED));
+        assert_eq!(decide("socks5h://127.0.0.1:7891", true), Ok(SWITCHED));
+        assert_eq!(decide("", true), Ok(CLEARED));
+        assert_eq!(decide("socks4://127.0.0.1:1080", true), Ok(SOCKS4));
+        assert_eq!(decide("socks4://127.0.0.1:0", true), Err(PORT));
+        assert_eq!(
+            decide("http://:pw@127.0.0.1:3128", true),
+            Err(PASSWORD_ONLY)
+        );
+        for note in [SWITCHED, CLEARED, SOCKS4] {
+            assert!(
+                note.contains("已建立的连接可能沿用原路线")
+                    && note.contains("完全退出 Sip 后重新打开"),
+                "{note}"
+            );
+        }
+        assert!(
+            !SOCKS4.contains("已停止联网"),
+            "open connections are not claimed to be cut"
+        );
+    }
+
+    #[test]
+    fn older_macos_reports_the_system_route_not_a_block() {
+        assert_eq!(decide("http://127.0.0.1:7890", false), Ok(OLD_MACOS));
+        assert_eq!(decide("socks4://127.0.0.1:1080", false), Ok(OLD_MACOS));
+        assert_eq!(decide("", false), Ok(""));
+        assert_eq!(decide("socks4://127.0.0.1:0", false), Err(PORT));
+        assert!(OLD_MACOS.contains("跟随系统代理") && !OLD_MACOS.contains("不再联网"));
+    }
+
+    #[test]
+    fn settings_check_is_for_the_macos_desktop_only() {
+        assert!(check_applies(true, false));
+        assert!(
+            !check_applies(true, true),
+            "the headless CLI keeps the old behaviour"
+        );
+        assert!(
+            !check_applies(false, false),
+            "Windows and Linux keep the old behaviour"
+        );
+        assert!(!check_applies(false, true));
+        assert_eq!(
+            settings_check_applies(),
+            cfg!(target_os = "macos"),
+            "tests run outside the CLI"
+        );
     }
 }
