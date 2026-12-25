@@ -36,7 +36,7 @@ LOCAL_INSTALL_DIR="$(sip_local_install_dir "$ROOT_DIR")"
 if [[ -n "$LOCAL_INSTALL_DIR" ]]; then
   INSTALL_APP="$LOCAL_INSTALL_DIR/$SIP_CUSTOM_APP_NAME"
   sip_check_ours "$INSTALL_APP"
-  echo "▶ 本克隆的安装位置：$INSTALL_APP（git config sip.localInstallDir）"
+  echo "▶ 本克隆的安装位置：${INSTALL_APP}（git config sip.localInstallDir）"
 fi
 
 source "$ROOT_DIR/scripts/release-macos.sh"
@@ -115,11 +115,11 @@ SIGNED_SHA="$(shasum -a 256 "$PACKAGED_BIN" | awk '{print $1}')"
 CLI_SHA="$(shasum -a 256 "$PACKAGED_CLI" | awk '{print $1}')"
 
 if [[ -n "$LOCAL_INSTALL_DIR" ]]; then
-  echo "▶ 本机签名已验证，经暂存副本复验后安装到 $INSTALL_APP（不退出、不启动任何应用）..."
+  echo "▶ 本机签名已验证，经暂存副本复验后安装到 ${INSTALL_APP}（不退出、不启动任何应用）..."
   sip_install_custom "$APP_BUNDLE" "$INSTALL_APP" "$SIGNED_SHA" "$CLI_SHA"
   sip_register_app "$INSTALL_APP"
   CLI_LINK="$(sip_link_cli "$INSTALL_APP/Contents/MacOS/sip-cli")"
-  echo "✓ 已安装 $INSTALL_APP（SHA-256: ${SIGNED_SHA}），未启动"
+  echo "✓ 已安装 ${INSTALL_APP}（SHA-256: ${SIGNED_SHA}），未启动"
   if [[ "$CLI_LINK" == linked ]]; then
     echo "✓ 已安装 sip CLI：$(readlink "$HOME/.local/bin/sip") -> $HOME/.local/bin/sip（SHA-256: ${CLI_SHA}）"
   else

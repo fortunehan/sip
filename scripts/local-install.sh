@@ -108,15 +108,15 @@ sip_link_cli() {
     current="$(readlink "$link")"
     case "$current" in
       */Contents/MacOS/sip-cli) bundle="${current%/Contents/MacOS/sip-cli}" ;;
-      *) echo "⚠️ 保留现有 $link（指向 $current，不是 Sip 的 CLI）" >&2; echo skipped; return 0 ;;
+      *) echo "⚠️ 保留现有 ${link}（指向 ${current}，不是 Sip 的 CLI）" >&2; echo skipped; return 0 ;;
     esac
     if [[ -e "$bundle" && "$(sip_bundle_id "$bundle")" != "$SIP_BUNDLE_ID" ]]; then
-      echo "⚠️ 保留现有 $link（指向其他应用）" >&2
+      echo "⚠️ 保留现有 ${link}（指向其他应用）" >&2
       echo skipped
       return 0
     fi
   elif [[ -e "$link" ]]; then
-    echo "⚠️ 保留现有 $link（不是软链）" >&2
+    echo "⚠️ 保留现有 ${link}（不是软链）" >&2
     echo skipped
     return 0
   fi

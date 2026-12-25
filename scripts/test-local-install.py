@@ -7,6 +7,7 @@
 import hashlib
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -64,7 +65,9 @@ class LocalInstallTest(unittest.TestCase):
         return path
 
     def bash(self, script, check=False):
+        # The user's UTF-8 locale: bash 3.2 then reads a CJK byte right after $name as part of the name.
         env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin:" + str(Path(sys.executable).parent), "HOME": str(self.home),
+               "LANG": "en_US.UTF-8",
                "SIP_LSREGISTER": "/usr/bin/true", "CALLS": str(self.calls), "ROOT_DIR": str(ROOT)}
         prelude = f'''set -euo pipefail
 source "{LIB}"
@@ -85,6 +88,12 @@ export -f open osascript
 
     def assert_nothing_launched(self):
         self.assertEqual(self.calls.read_text(), "", "no app was opened or quit")
+
+    def test_no_bare_variable_before_non_ascii_text(self):
+        pattern = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7f]")
+        for script in (LIB, ROOT / "scripts" / "install-local.sh"):
+            for n, line in enumerate(script.read_text().splitlines(), 1):
+                self.assertIsNone(pattern.search(line), f"{script.name}:{n} needs ${{name}}: {line.strip()}")
 
     # -- configuration --
 
