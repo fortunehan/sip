@@ -239,7 +239,7 @@ export function SettingsGeneralSection() {
           </View>
           <If when={unifiedSettings()?.webviewProxy?.message || null}>
             {(message) => (
-              <Text id="settings-proxy-webview-note" class="text-[11px] leading-[16px] text-muted-foreground">
+              <Text testID="settings-proxy-webview-note" class="text-[11px] leading-[16px] text-muted-foreground">
                 {message()}
               </Text>
             )}
