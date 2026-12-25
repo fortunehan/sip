@@ -5,8 +5,12 @@ prepare.sh: 构建前对齐 NSH 依赖。核验内嵌 SubCast 与压缩词典资
 assets-manifest.py: 生成与核对资源摘要。`--verify` 默认严格匹配正式快照。仅源码准备允许 `--allow-sample`。
 sample-books.json: 仅提供六条书目与统计值。不含书评与封面。
 dev.sh: 构建前对齐 NSH 依赖。使用指定 Rust 工具链运行本地应用。
-install-local.sh: 与发布共用 macOS 工具链。构建前对齐 NSH 依赖。本机安装先清理旧缓存。打包后核对两个目录中最新 runner 的摘要和 `--verify-symbol`。嵌入 CLI 后调用 macos_sign.py。默认临时签名，可用 SIP_LOCAL_SIGN_IDENTITY 沿用原签名身份。安装前后复验签名、麦克风权限和程序摘要。刷新 `~/.local/bin/sip` 与启动服务。
+install-local.sh: 克隆设置 `git config --local sip.localInstallDir` 时，构建前校验目录，签名后交给 local-install.sh 装到该目录的 细品.app，不退出、不启动任何应用；未设置时流程不变。与发布共用 macOS 工具链。构建前对齐 NSH 依赖。本机安装先清理旧缓存。打包后核对两个目录中最新 runner 的摘要和 `--verify-symbol`。嵌入 CLI 后调用 macos_sign.py。默认临时签名，可用 SIP_LOCAL_SIGN_IDENTITY 沿用原签名身份。安装前后复验签名、麦克风权限和程序摘要。刷新 `~/.local/bin/sip` 与启动服务。
+local-install.sh: 供 install-local.sh 加载。校验安装目录（绝对、实际存在、非软链、可写），只认 ai.qiaomu.sip，拒绝软链和身份不符或未知的目标及残留，正在运行时拒绝。经同目录暂存副本复验签名和 SHA-256 后替换，保留 .细品.app.previous，失败时恢复。CLI 只替换指向 Sip 的旧链接。
+test-local-install.py: 仅 macOS。用临时目录和 ad-hoc 签名的假应用覆盖目录校验、首次安装与更新、同名异身份、软链、未知目标、残留、SHA 不符和 CLI 链接；打开与退出应用的调用只记录，不触碰真实应用、~/.local/bin 或网络。
 agent-startup-probe.rs: Windows CI 使用隔离程序记录助手是否被启动。只记动作类别和控制台状态。
+test-wk-proxy-config.py: 运行 `python3 scripts/test-wk-proxy-config.py`。仅 macOS。编译 wk-proxy-config-check.m 与 macos_wk_proxy.m，在 sandbox-exec 禁网下离线核对 WebKit 代理配置：生效后再清空、各协议端点、坏参数、主线程繁忙时以最新为准、非持久存储的复制时机。不建网页视图、不发连接。`--product-src` 可检查改坏的副本。
+wk-proxy-config-check.m: 仅供 test-wk-proxy-config.py 使用，逐项输出 JSON。
 check-mcp.py: 从应用清单核对 MCP 初始化返回的版本。用隔离资料目录验证 480 次本机 MCP POST。覆盖长短连接、分段、分块、读写令牌和未鉴权请求。
 prepare-linux-appimage.sh: 核对固定打包工具与运行时的公开摘要。为 NSH 提供工具包装器。
 verify-linux-appimage.py: 启动最终 AppImage。核对实际程序、清单、TSX 包与两项本机握手。等程序和启动器依次退出。

@@ -1,5 +1,6 @@
 //! One HTTP client for the whole app, rebuilt when the proxy setting changes.
 //! With no proxy configured, the system proxy (macOS/Windows settings, or HTTP(S)_PROXY) is used.
+//! `validate_proxy` checks a new address before Sip's macOS Settings save it.
 use anyhow::{anyhow, Result};
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
@@ -370,6 +371,22 @@ fn clear_route_caches() {
     crate::asr::reset_cookie_hint();
 }
 
+/// Checks a proxy before it is saved. The message never repeats the address, which may hold credentials.
+pub fn validate_proxy(proxy: &str) -> Result<()> {
+    let trimmed = proxy.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let invalid = || anyhow!("代理地址无效，未保存。请填写如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7891 的地址。");
+    let normalized = normalize_proxy_url(trimmed, "http").unwrap_or_default();
+    let scheme = normalized.split_once("://").map(|(s, _)| s.to_ascii_lowercase()).unwrap_or_default();
+    // reqwest accepts any scheme here and only fails when a request goes out.
+    if !matches!(scheme.as_str(), "http" | "https" | "socks4" | "socks4a" | "socks5" | "socks5h") {
+        return Err(invalid());
+    }
+    build_explicit_client(trimmed).map(|_| ()).map_err(|_| invalid())
+}
+
 pub fn set_proxy(proxy: &str) -> Result<()> {
     let trimmed = proxy.trim();
     if trimmed.is_empty() {
@@ -562,6 +579,19 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[test]
+    fn validation_rejects_without_repeating_the_address() {
+        assert!(validate_proxy("").is_ok());
+        assert!(validate_proxy(" http://127.0.0.1:7890 ").is_ok());
+        assert!(validate_proxy("socks4://127.0.0.1:1080").is_ok());
+        let err = validate_proxy("ftp://user:s3cret@127.0.0.1:21").unwrap_err().to_string();
+        assert!(err.contains("未保存") && !err.contains("s3cret"), "{err}");
+        assert!(validate_proxy("SOCKS5H://127.0.0.1:7891").is_ok());
+        assert!(validate_proxy("127.0.0.1:7890").is_ok());
+        let err = validate_proxy("http://user:s3cret@127.0.0.1:7890 bad").unwrap_err().to_string();
+        assert!(!err.contains("s3cret"), "{err}");
+    }
 
     #[test]
     fn parses_windows_proxy_server_formats() {

@@ -17,7 +17,7 @@ utils/workspaceLayout.ts: 设置页优先保留分类与正文的双栏宽度。
 utils/format.ts: 识别 X/微博/Bluesky/即刻/知乎/Reddit 与小宇宙/播客 RSS 链接。Human-friendly date/time, media duration, timestamp parsing, and URL helpers.
 utils/discoverSearch.ts: 翻译链接操作和账号标签。为键盘、预览和订阅提供同一来源标识。归一化并去重发现候选（乔木精选/RSS/博客/视听/Hacker Books/远程播客与社交博主），提供链接直达分类与已订阅判断，供 `CommandModal` 与发现流程复用。
 utils/manualSignIn.ts: 定义站点表单和外部浏览器入口。保存前拒绝导出文件。只返回本地化提示。
-utils/socialMeta.ts: 刷新剪藏视频和图片的本地访问地址。保留路径里的加号。统一可扩展平台注册表（`SOCIAL_PLATFORM_REGISTRY` 含图标字标与深浅自适应品牌色）与小红书 UI 开关（`SHOW_XHS_UI_ENTRY`）、跨平台识别（`isMacPlatform`/`isWindowsPlatform`）、WebView 登录错误过滤与代理诊断（`isBenignWebViewError`/`formatLoginLoadError`）、6 级列表缩略图提取（`extractSocialThumbnail` / `extractArticleThumbnail` 含正文 HTML 首图兜底）、多媒体角标提取（`extractArticleMediaFlags`）、`social_meta_json` 解析、代理地址重签/解包（`unwrapSocialProxyUrl`）、清理 `<img>` 占位（`stripHtmlImages`）与历史引用污染并去重短长动态/X书签正文。
+utils/socialMeta.ts: 登录页失败提示说明内置登录窗使用 Sip 设置里的代理。刷新剪藏视频和图片的本地访问地址。保留路径里的加号。统一可扩展平台注册表（`SOCIAL_PLATFORM_REGISTRY` 含图标字标与深浅自适应品牌色）与小红书 UI 开关（`SHOW_XHS_UI_ENTRY`）、跨平台识别（`isMacPlatform`/`isWindowsPlatform`）、WebView 登录错误过滤与代理诊断（`isBenignWebViewError`/`formatLoginLoadError`）、6 级列表缩略图提取（`extractSocialThumbnail` / `extractArticleThumbnail` 含正文 HTML 首图兜底）、多媒体角标提取（`extractArticleMediaFlags`）、`social_meta_json` 解析、代理地址重签/解包（`unwrapSocialProxyUrl`）、清理 `<img>` 占位（`stripHtmlImages`）与历史引用污染并去重短长动态/X书签正文。
 utils/articleInk.ts: 校验原文内联字色。低对比度正文继承主题。调亮或加深彩色强调字。
 utils/articleImages.ts: 校验原文字色并解包 wechat2rss 原文跳转。对明确的 HTTP(S) 原图链接提升缩图。原图按栏宽排版。加载时保留点击区域。灯箱识别旧缩图地址。保留普通链接和小图有效尺寸。拆分图文混排，按正文顺序收集图注和灯箱图片。
 utils/wechatLinks.ts: 将 wechat2rss `/link-proxy/?u=...` 或 `weixin://` 跳转解包为桌面浏览器可直接打开的 `mp.weixin.qq.com` 原文链接，改写「跳转微信打开」文案，并清理摘要末尾残留提示。

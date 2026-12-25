@@ -1,6 +1,6 @@
 /**
  * [INPUT]: updaterPhase 切换操作区。updaterState 只向进度条和状态文字提供下载进度。desktopFiles 提供本机路径或文件操作文案。SettingsJump 接收设置卡片位置。SIP_ACCENT 提供品牌橙。depends on ArtControls, nsh primitives (effect, Image, openUrl, signal, Text, View), Input from "nsh/base", store/updater (global auto-updater singleton with background download, installOnQuit, skip-version, and speed/ETA telemetry), utils/updater (formatUpdateBytes, formatLastChecked), SettingsPrimitives (SettingsSwitchRow), bundled QR assets (about-wechat-qr.jpg, about-reward-qr.png), sipApi, appStore, Icons
- * [OUTPUT]: 下载按钮首帧显示忙碌态。分类查看和清理磁盘缓存。列出阅读与播放快捷键。关于页提供使用指南入口与全局后台增量自动更新（支持自动静默下载与退出时安装、实时速度/ETA进度条、离开页面不中断、可取消、跳过此版本、智能错误诊断与断点续传重试、GitHub 手动下载兜底）。exports SettingsGeneralSection and SettingsAboutSection
+ * [OUTPUT]: 代理输入框下显示原生端给出的网页视图代理状态（仅 macOS 桌面版有），保存时提示实际应用结果。下载按钮首帧显示忙碌态。分类查看和清理磁盘缓存。列出阅读与播放快捷键。关于页提供使用指南入口与全局后台增量自动更新（支持自动静默下载与退出时安装、实时速度/ETA进度条、离开页面不中断、可取消、跳过此版本、智能错误诊断与断点续传重试、GitHub 手动下载兜底）。exports SettingsGeneralSection and SettingsAboutSection
  * [POS]: Network/General and About/Update sections inside standalone SettingsView
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -174,7 +174,8 @@ export function SettingsGeneralSection() {
       unifiedSettings.set(saved);
       savedDone.set(true);
       setTimeout(() => savedDone.set(false), 2400);
-      notify("网络与服务设置已保存");
+      // 改动代理时，原生端返回网页视图实际的应用结果。
+      notify(saved.proxyNotice || "网络与服务设置已保存");
     } catch (e) {
       notify(`保存失败：${String(e)}`, "error");
     } finally {
@@ -236,6 +237,13 @@ export function SettingsGeneralSection() {
               class="text-[13px] text-foreground"
             />
           </View>
+          <If when={unifiedSettings()?.webviewProxy?.message || null}>
+            {(message) => (
+              <Text testID="settings-proxy-webview-note" class="text-[11px] leading-[16px] text-muted-foreground">
+                {message()}
+              </Text>
+            )}
+          </If>
         </View>
         <View class="gap-1.5">
           <Text class="text-[11.5px] font-medium text-muted-foreground">乔木 RSS 服务地址</Text>

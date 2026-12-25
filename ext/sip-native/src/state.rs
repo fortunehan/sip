@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 从 media_save 读取下载详情。为 Sip 的单集数据库注册上一版快照。depends on subcast_core::ctx::{CoreCtx, ProgressEvent}, rss_db::{RssArticle, RssDb}, tokio::runtime::Runtime
+ * [INPUT]: 桌面版读入设置后由 wk_proxy 让 macOS WebView 跟随应用代理，headless CLI 不启动 WebKit。从 media_save 读取下载详情。为 Sip 的单集数据库注册上一版快照。depends on subcast_core::ctx::{CoreCtx, ProgressEvent}, rss_db::{RssArticle, RssDb}, tokio::runtime::Runtime
  * [OUTPUT]: 预览全文只补齐同一篇订阅的空缺视频和图片。每个 SipState 独立保存媒体标题快照。exports SipState singleton (with bounded preview article cache, unified resolver, and `#[cfg(test)]` temp-dir data isolation), TaskStatus progress tracker, live stream text/status hub, and CLI concurrency/abort registries
  * [POS]: Process-wide native runtime container shared by all SipEngine RPC routes in ext/sip-native
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -261,6 +261,10 @@ impl SipState {
                     if let Some(n) = eff["cliMaxConcurrency"].as_u64() {
                         subcast_core::agents::set_max_parallel(n as usize);
                     }
+                }
+                // The desktop app only. The headless CLI has no web views and must not start WebKit.
+                if !cfg!(test) && !headless {
+                    crate::wk_proxy::install(&subcast);
                 }
                 crate::transcript_history::install(&subcast.db.lock())?;
                 let arc = Arc::new(SipState {
