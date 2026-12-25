@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # [INPUT]: release-macos.sh 选择 Cargo 和 LLVM。check-build-cache.py 统一图标与宿主依赖。读取 nsh.json、Rust 源码和可选的 --verify-symbol 参数。用 macos_sign.py 签名。
-# [OUTPUT]: 核对两个目录中最新 runner 后签名。复验两个程序的摘要与麦克风权限，再启动已安装的 Sip。
+# [OUTPUT]: 核对两个目录中最新 runner 后签名。复验两个程序的摘要与麦克风权限，再启动已安装的 Sip。设置 git config --local sip.localInstallDir 时改用 local-install.sh 装到该目录的 细品.app，经暂存复验替换并保留上一版，不退出、不启动任何应用。
 # [POS]: 默认临时签名。SIP_LOCAL_SIGN_IDENTITY 可沿用已装应用的签名身份。公证与发布由 release.sh 负责。
 # [PROTOCOL]: Update this header on change, then check AGENTS.md
 set -euo pipefail
@@ -29,6 +29,15 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+# -- 本克隆设置了 sip.localInstallDir 时装到该目录的 细品.app，不自动启动。构建前先校验，避免白等。 --
+source "$ROOT_DIR/scripts/local-install.sh"
+LOCAL_INSTALL_DIR="$(sip_local_install_dir "$ROOT_DIR")"
+if [[ -n "$LOCAL_INSTALL_DIR" ]]; then
+  INSTALL_APP="$LOCAL_INSTALL_DIR/$SIP_CUSTOM_APP_NAME"
+  sip_check_ours "$INSTALL_APP"
+  echo "▶ 本克隆的安装位置：$INSTALL_APP（git config sip.localInstallDir）"
+fi
 
 source "$ROOT_DIR/scripts/release-macos.sh"
 sip_use_macos_rust
@@ -104,6 +113,20 @@ chmod +x "$PACKAGED_CLI"
 python3 -B scripts/macos_sign.py sign "$APP_BUNDLE" --identity "${SIP_LOCAL_SIGN_IDENTITY:-}"
 SIGNED_SHA="$(shasum -a 256 "$PACKAGED_BIN" | awk '{print $1}')"
 CLI_SHA="$(shasum -a 256 "$PACKAGED_CLI" | awk '{print $1}')"
+
+if [[ -n "$LOCAL_INSTALL_DIR" ]]; then
+  echo "▶ 本机签名已验证，经暂存副本复验后安装到 $INSTALL_APP（不退出、不启动任何应用）..."
+  sip_install_custom "$APP_BUNDLE" "$INSTALL_APP" "$SIGNED_SHA" "$CLI_SHA"
+  sip_register_app "$INSTALL_APP"
+  CLI_LINK="$(sip_link_cli "$INSTALL_APP/Contents/MacOS/sip-cli")"
+  echo "✓ 已安装 $INSTALL_APP（SHA-256: ${SIGNED_SHA}），未启动"
+  if [[ "$CLI_LINK" == linked ]]; then
+    echo "✓ 已安装 sip CLI：$(readlink "$HOME/.local/bin/sip") -> $HOME/.local/bin/sip（SHA-256: ${CLI_SHA}）"
+  else
+    echo "⚠️ 未改动 $HOME/.local/bin/sip"
+  fi
+  exit 0
+fi
 
 echo "▶ 本机签名已验证，退出 Sip 并覆盖安装到 /Applications/Sip.app..."
 osascript -e 'quit app "Sip"' 2>/dev/null || true
